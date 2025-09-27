@@ -5,30 +5,34 @@ from django.db.backends.base.schema import BaseDatabaseSchemaEditor
 from django.db.migrations.state import StateApps
 
 
+REALM_CREATED_EVENT_TYPE = 215
+
+
 def backfill_realm_creation_log_events(
     apps: StateApps, schema_editor: BaseDatabaseSchemaEditor
 ) -> None:
     RealmAuditLog = apps.get_model("zerver", "RealmAuditLog")
-    RealmAuditLog.REALM_CREATED = 215
-
     Realm = apps.get_model("zerver", "Realm")
 
-    objects_to_create = []
-    for realm in Realm.objects.all():
-        entry = RealmAuditLog(
+    audit_entries = [
+        RealmAuditLog(
             realm=realm,
-            event_type=RealmAuditLog.REALM_CREATED,
+            event_type=REALM_CREATED_EVENT_TYPE,
             event_time=realm.date_created,
             backfilled=True,
         )
-        objects_to_create.append(entry)
-    RealmAuditLog.objects.bulk_create(objects_to_create)
+        for realm in Realm.objects.all()
+    ]
+
+    RealmAuditLog.objects.bulk_create(audit_entries)
 
 
 def reverse_code(apps: StateApps, schema_editor: BaseDatabaseSchemaEditor) -> None:
     RealmAuditLog = apps.get_model("zerver", "RealmAuditLog")
-    RealmAuditLog.REALM_CREATED = 215
-    RealmAuditLog.objects.filter(event_type=RealmAuditLog.REALM_CREATED, backfilled=True).delete()
+    RealmAuditLog.objects.filter(
+        event_type=REALM_CREATED_EVENT_TYPE,
+        backfilled=True
+    ).delete()
 
 
 class Migration(migrations.Migration):
@@ -38,6 +42,8 @@ class Migration(migrations.Migration):
 
     operations = [
         migrations.RunPython(
-            backfill_realm_creation_log_events, reverse_code=reverse_code, elidable=True
+            backfill_realm_creation_log_events,
+            reverse_code=reverse_code,
+            elidable=True,
         )
     ]
